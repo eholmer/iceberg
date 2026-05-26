@@ -46,6 +46,39 @@ class StaticDataTask implements DataTask {
         Lists.newArrayList(Iterables.transform(values, transform::apply)).toArray(new Row[0]));
   }
 
+  /**
+   * Builds a {@link StaticDataTask} whose rows are projected from in-memory data, without issuing
+   * any I/O against {@code metadataLocation}.
+   *
+   * <p>The supplied location is preserved on the synthetic {@link DataFile#location() path} for
+   * identification only; no {@code HEAD}/{@code GetObject} is performed during task construction.
+   * The resulting task reports {@link FileScanTask#length() length()} of {@code 0} and a {@link
+   * DataFile#format() format} of {@link FileFormat#METADATA}, since no file bytes are processed.
+   *
+   * <p>Engines consuming a {@link DataTask} should obtain rows via {@link DataTask#rows()} and
+   * branch upstream on {@link ScanTask#isDataTask()}; any code that consults {@code
+   * fileSizeInBytes} for buffer allocation or split planning must already be on the {@code
+   * !isDataTask()} branch (see e.g. {@code RowDataReader.open} in iceberg-spark or {@code
+   * DataTaskReader.open} in iceberg-flink).
+   */
+  static <T> DataTask of(
+      String metadataLocation,
+      Schema tableSchema,
+      Schema projectedSchema,
+      Iterable<T> values,
+      Function<T, Row> transform) {
+    Row[] rows =
+        Lists.newArrayList(Iterables.transform(values, transform::apply)).toArray(new Row[0]);
+    DataFile syntheticFile =
+        DataFiles.builder(PartitionSpec.unpartitioned())
+            .withPath(metadataLocation)
+            .withFileSizeInBytes(0L)
+            .withRecordCount(rows.length)
+            .withFormat(FileFormat.METADATA)
+            .build();
+    return new StaticDataTask(syntheticFile, tableSchema, projectedSchema, rows);
+  }
+
   private final DataFile metadataFile;
   private final StructLike[] rows;
   private final Schema tableSchema;
